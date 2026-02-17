@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stopwatch</title>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'JetBrains Mono', monospace;
+      background: hsl(220, 20%, 7%);
+      color: hsl(210, 20%, 92%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 1rem;
+    }
+    .timer {
+      font-size: clamp(3rem, 12vw, 7rem);
+      font-weight: 700;
+      letter-spacing: -2px;
+      margin-bottom: 3rem;
+      user-select: none;
+    }
+    .timer .sep { color: hsl(215, 15%, 50%); margin: 0 4px; }
+    .timer .sep.pulse { animation: pulse-glow 1.5s ease-in-out infinite; }
+    .timer .cs { color: hsl(145, 80%, 50%); }
+    @keyframes pulse-glow {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+    .controls { display: flex; gap: 1rem; margin-bottom: 3rem; }
+    .controls button {
+      border: none; cursor: pointer; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      transition: transform 0.15s;
+    }
+    .controls button:hover { transform: scale(1.08); }
+    .controls button:active { transform: scale(0.95); }
+    .btn-main {
+      width: 80px; height: 80px;
+      background: hsl(145, 80%, 50%); color: hsl(220, 20%, 7%);
+      font-size: 1.6rem;
+    }
+    .btn-main.running { background: hsl(0, 75%, 55%); color: #fff; }
+    .btn-secondary {
+      width: 64px; height: 64px;
+      background: hsl(220, 16%, 16%); color: hsl(210, 20%, 80%);
+      font-size: 1.2rem;
+    }
+    .laps { width: 100%; max-width: 420px; }
+    .laps-header {
+      display: flex; justify-content: space-between;
+      padding: 0 1rem; margin-bottom: 0.5rem;
+      font-size: 0.7rem; text-transform: uppercase;
+      letter-spacing: 2px; color: hsl(215, 15%, 50%);
+    }
+    .laps-list { max-height: 260px; overflow-y: auto; }
+    .lap-item {
+      display: flex; justify-content: space-between;
+      padding: 0.75rem 1rem; border-radius: 0.75rem;
+      margin-bottom: 4px; font-size: 0.9rem;
+      background: hsl(220, 16%, 16%, 0.5); color: hsl(210, 20%, 80%);
+    }
+    .lap-item.best { background: hsl(145, 80%, 50%, 0.1); color: hsl(145, 80%, 50%); }
+    .lap-item.worst { background: hsl(0, 75%, 55%, 0.1); color: hsl(0, 75%, 55%); }
+  </style>
+</head>
+<body>
+  <div class="timer">
+    <span id="min">00</span><span class="sep" id="sep1">:</span><span id="sec">00</span><span class="sep" id="sep2">:</span><span class="cs" id="cs">00</span>
+  </div>
+  <div class="controls">
+    <button class="btn-secondary" id="btnLeft" style="display:none"></button>
+    <button class="btn-main" id="btnMain">▶</button>
+  </div>
+  <div class="laps" id="lapsContainer" style="display:none">
+    <div class="laps-header"><span>Lap</span><span>Time</span></div>
+    <div class="laps-list" id="lapsList"></div>
+  </div>
+
+  <script>
+    let time = 0, running = false, interval = null, startTs = 0;
+    let laps = [];
+    const $ = id => document.getElementById(id);
+
+    function fmt(ms) {
+      const m = String(Math.floor(ms / 60000)).padStart(2, '0');
+      const s = String(Math.floor((ms % 60000) / 1000)).padStart(2, '0');
+      const c = String(Math.floor((ms % 1000) / 10)).padStart(2, '0');
+      return { m, s, c };
+    }
+
+    function render() {
+      const t = fmt(time);
+      $('min').textContent = t.m;
+      $('sec').textContent = t.s;
+      $('cs').textContent = t.c;
+      const pulse = running ? 'sep pulse' : 'sep';
+      $('sep1').className = pulse;
+      $('sep2').className = pulse;
+    }
+
+    function start() {
+      startTs = Date.now() - time;
+      interval = setInterval(() => { time = Date.now() - startTs; render(); }, 10);
+      running = true;
+      $('btnMain').textContent = '⏸'; $('btnMain').classList.add('running');
+      $('btnLeft').style.display = 'flex'; $('btnLeft').textContent = '⚑';
+      $('btnLeft').onclick = lap;
+    }
+
+    function stop() {
+      clearInterval(interval); running = false;
+      $('btnMain').textContent = '▶'; $('btnMain').classList.remove('running');
+      $('btnLeft').textContent = '↺'; $('btnLeft').onclick = reset;
+    }
+
+    function reset() {
+      clearInterval(interval); time = 0; running = false; laps = [];
+      render();
+      $('btnMain').textContent = '▶'; $('btnMain').classList.remove('running');
+      $('btnLeft').style.display = 'none';
+      $('lapsContainer').style.display = 'none';
+      $('lapsList').innerHTML = '';
+    }
+
+    function lap() {
+      laps.unshift(time);
+      renderLaps();
+    }
+
+    function renderLaps() {
+      if (!laps.length) return;
+      $('lapsContainer').style.display = 'block';
+      const diffs = laps.map((l, i) => i < laps.length - 1 ? l - laps[i + 1] : l);
+      let best = -1, worst = -1;
+      if (laps.length >= 2) { best = Math.min(...diffs); worst = Math.max(...diffs); }
+      $('lapsList').innerHTML = diffs.map((d, i) => {
+        const t = fmt(d);
+        const cls = d === best && laps.length >= 2 ? 'best' : d === worst && laps.length >= 2 ? 'worst' : '';
+        return `<div class="lap-item ${cls}"><span>Lap ${laps.length - i}</span><span>${t.m}:${t.s}.${t.c}</span></div>`;
+      }).join('');
+    }
+
+    $('btnMain').onclick = () => running ? stop() : start();
+    render();
+  </script>
+</body>
+</html>
